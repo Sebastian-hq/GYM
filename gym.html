@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gym App - Sebastian Pro V4</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #000; color: #fff; font-family: system-ui, sans-serif; margin: 0; user-select: none; }
+        .active-day { background-color: #fbbf24 !important; color: #000 !important; font-weight: 800; }
+        .checked-row { border-color: #22c55e !important; background: #052c16 !important; opacity: 0.6; }
+        .card { background: #111; border: 1px solid #222; border-radius: 20px; margin-bottom: 12px; padding: 18px; transition: all 0.3s; display: flex; align-items: center; gap: 16px; position: relative; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        #zoom-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.98); z-index: 100; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
+        .icon-cam { font-size: 28px; opacity: 0.8; }
+        .has-photo { color: #fbbf24; opacity: 1; }
+        .edit-input { background: #222; border: 1px solid #444; border-radius: 8px; padding: 8px; width: 100%; color: #fff; outline: none; margin-bottom: 6px; font-size: 14px; }
+        .switch { position: relative; display: inline-block; width: 40px; height: 20px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; inset: 0; background-color: #333; transition: .4s; border-radius: 20px; }
+        .slider:before { position: absolute; content: ""; height: 14px; width: 14px; left: 3px; bottom: 3px; background-color: white; transition: .4s; border-radius: 50%; }
+        input:checked + .slider { background-color: #fbbf24; }
+        input:checked + .slider:before { transform: translateX(20px); }
+        .ejercicio-titulo { font-size: 15px; font-weight: 700; text-transform: uppercase; margin-bottom: 2px; }
+        .peso-display { color: #fbbf24; font-size: 18px; font-weight: 900; }
+        .btn-add { background: #111; border: 2px dashed #444; color: #fbbf24; width: 100%; padding: 15px; border-radius: 20px; font-weight: bold; margin-top: 10px; }
+        .btn-del-ejercicio { background: #450a0a; color: #f87171; font-size: 10px; font-weight: bold; padding: 5px 10px; border-radius: 8px; border: 1px solid #991b1b; margin-bottom: 8px; display: inline-flex; align-items: center; gap: 4px; }
+        .btn-nuevo-dia { background: #1a1a1a; border: 2px dashed #fbbf24; color: #fbbf24; min-width: 50px; height: 45px; border-radius: 15px; font-size: 24px; font-weight: bold; display: flex; align-items: center; justify-content: center; margin-left: 10px; }
+        .backup-section { margin-top: 40px; padding: 20px; border-top: 1px solid #222; display: flex; flex-direction: column; gap: 10px; }
+        .btn-backup { background: #222; color: #888; padding: 12px; border-radius: 15px; font-size: 11px; font-weight: bold; text-transform: uppercase; text-align: center; }
+    </style>
+</head>
+<body class="pb-32">
+    <div class="max-w-md mx-auto p-4">
+        <header class="mb-4 sticky top-0 bg-black pt-2 pb-4 z-50 border-b border-zinc-900">
+            <div class="flex justify-between items-center mb-4">
+                <h1 class="text-[10px] font-bold text-zinc-600 uppercase tracking-[0.3em]">Villa Adelina Training</h1>
+                <div class="flex items-center gap-2">
+                    <span class="text-[9px] font-bold text-zinc-500 uppercase">Modo Editar</span>
+                    <label class="switch">
+                        <input type="checkbox" id="editToggle" onchange="renderTodo()">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+            </div>
+            <div id="tabs" class="flex gap-2 overflow-x-auto no-scrollbar pb-2 items-center"></div>
+        </header>
+
+        <div id="rutina-container"></div>
+
+        <div class="backup-section">
+            <p class="text-[9px] text-zinc-600 text-center uppercase tracking-widest mb-2">Gestión de Datos</p>
+            <button onclick="exportarDatos()" class="btn-backup border border-zinc-800">📥 Guardar Copia de Seguridad</button>
+            <button onclick="document.getElementById('importFile').click()" class="btn-backup border border-zinc-800">📤 Cargar Copia de Seguridad</button>
+            <input type="file" id="importFile" class="hidden" accept=".json" onchange="importarDatos(event)">
+        </div>
+    </div>
+
+    <div id="zoom-overlay">
+        <img id="zoom-img" src="" class="max-w-full max-h-[70vh] rounded-2xl border border-zinc-800 mb-8">
+        <div class="flex gap-4 w-full px-4">
+            <button onclick="cerrarZoom()" class="flex-1 bg-zinc-800 text-white py-4 rounded-2xl font-bold">CERRAR</button>
+            <button id="btn-borrar-zoom" class="flex-1 bg-red-900/40 text-red-500 py-4 rounded-2xl font-bold">ELIMINAR FOTO</button>
+        </div>
+    </div>
+
+    <input type="file" id="fileInput" accept="image/*" class="hidden">
+
+    <script>
+        const storageKey = 'gym_seb_v_final_ultra_v4'; 
+        let diaActual = 0;
+        let zoomIdx = null;
+
+        const rutinaInicial = [
+            { t: "Pecho - Hombros - Triceps", e: [{n: "Prensa Inclinada (4x10)", p: "---"}, {n: "Prensa Vertical (3x12)", p: "---"}, {n: "Contractor (3x15)", p: "---"}, {n: "Prensa Militar (3x10)", p: "---"}, {n: "Vuelos Lateral (3x12)", p: "---"}, {n: "Vuelos Frontal (3x12)", p: "---"}, {n: "Ext. Mancuerna (4x10)", p: "---"}, {n: "Ext. Soga (4x10)", p: "---"}]},
+            { t: "Espalda - Biceps", e: [{n: "Dorsalera Palanca (4x10)", p: "---"}, {n: "Remo Alto Palanca (3x12)", p: "---"}, {n: "Dorsalera X (3x12)", p: "---"}, {n: "Remo c. Apoyo (3x15)", p: "---"}, {n: "Posteriores (3x15)", p: "---"}, {n: "Curl Scott (3x12)", p: "---"}, {n: "Curl Doble Biceps (3x12)", p: "---"}]},
+            { t: "Piernas - Gemelos", e: [{n: "Aductores (4x12)", p: "---"}, {n: "Prensa Horizontal (4x10)", p: "---"}, {n: "Sillon Cuadriceps (4x12)", p: "---"}, {n: "Prensa 45° (4x10)", p: "---"}, {n: "Sillon Femoral (4x10)", p: "---"}, {n: "Sóleo Sentado (4x15)", p: "---"}]},
+            { t: "Tren Superior", e: [{n: "Jalón al pecho (3x12)", p: "---"}, {n: "Remo bajo polea (3x12)", p: "---"}, {n: "Prensa Declinada (3x10)", p: "---"}, {n: "Pec Deck (3x10)", p: "---"}, {n: "Vuelos lat. maq. (3x10)", p: "---"}, {n: "Curl Polea Baja (3x12)", p: "---"}, {n: "Ext. c/ Barra (3x12)", p: "---"}]}
+        ];
+
+        let db = JSON.parse(localStorage.getItem(storageKey)) || { dias: rutinaInicial };
+
+        function save() { localStorage.setItem(storageKey, JSON.stringify(db)); }
+
+        function renderTabs() {
+            const isEdit = document.getElementById('editToggle').checked;
+            const tabs = document.getElementById('tabs');
+            let html = db.dias.map((dia, idx) => `
+                <button onclick="diaActual = ${idx}; renderTodo();" class="px-8 py-3 rounded-2xl bg-zinc-900 border border-zinc-800 whitespace-nowrap ${idx === diaActual ? 'active-day' : 'text-zinc-500 font-bold'}">
+                    DÍA ${idx + 1}
+                </button>
+            `).join('');
+            if (isEdit) { html += `<button onclick="agregarDia()" class="btn-nuevo-dia">+</button>`; }
+            tabs.innerHTML = html;
+        }
+
+        function agregarDia() {
+            db.dias.push({ t: "Nueva Rutina", e: [{ n: "Nuevo Ejercicio", p: "---", check: false }] });
+            diaActual = db.dias.length - 1;
+            save(); renderTodo();
+        }
+
+        function agregarEjercicio() {
+            db.dias[diaActual].e.push({ n: "Nuevo Ejercicio", p: "---", check: false });
+            save(); renderTodo();
+        }
+
+        function eliminarEjercicio(idx) {
+            const nombre = db.dias[diaActual].e[idx].n;
+            if(confirm(`¿Borrar "${nombre}"?`)) {
+                db.dias[diaActual].e.splice(idx, 1);
+                save(); renderTodo();
+            }
+        }
+
+        function toggleEjercicio(idx) {
+            if (document.getElementById('editToggle').checked) return; 
+            db.dias[diaActual].e[idx].check = !db.dias[diaActual].e[idx].check;
+            save(); renderTodo();
+        }
+
+        function renderRutina() {
+            const isEdit = document.getElementById('editToggle').checked;
+            const container = document.getElementById('rutina-container');
+            const dia = db.dias[diaActual];
+            
+            let html = `<div class="mb-8 px-1 text-center">`;
+            if (isEdit) {
+                html += `<input type="text" class="edit-input text-yellow-500 font-black text-2xl text-center" value="${dia.t}" onchange="db.dias[diaActual].t = this.value; save();">`;
+            } else {
+                html += `<h2 class="text-3xl font-black text-yellow-500 uppercase leading-none">${dia.t}</h2>`;
+            }
+            html += `</div>`;
+            
+            dia.e.forEach((ej, idx) => {
+                const isChecked = ej.check || false;
+                const content = isEdit 
+                    ? `<div class="flex-1">
+                        <button onclick="eliminarEjercicio(${idx})" class="btn-del-ejercicio">🗑️ BORRAR</button>
+                        <input type="text" class="edit-input" value="${ej.n}" onchange="db.dias[diaActual].e[${idx}].n = this.value; save();">
+                        <input type="text" class="edit-input" value="${ej.p}" onchange="db.dias[diaActual].e[${idx}].p = this.value; save();">
+                       </div>`
+                    : `<div class="flex-1">
+                        <div class="ejercicio-titulo ${isChecked ? 'text-zinc-600' : 'text-zinc-200'}">${ej.n}</div>
+                        <div class="peso-display">PESO: ${ej.p}</div>
+                       </div>`;
+
+                html += `<div class="card ${isChecked && !isEdit ? 'checked-row' : ''}" onclick="toggleEjercicio(${idx})">
+                    ${!isEdit ? `<div class="w-8 h-8 rounded-full ${isChecked ? 'bg-green-500' : 'border-2 border-zinc-700'} flex items-center justify-center">${isChecked ? '✓' : ''}</div>` : ''}
+                    ${content}
+                    <button onclick="event.stopPropagation(); gestionarFoto(${idx})" class="icon-cam ${ej.img ? 'has-photo' : ''}">📷</button>
+                </div>`;
+            });
+
+            if (isEdit) { html += `<button onclick="agregarEjercicio()" class="btn-add">+ AGREGAR EJERCICIO</button>`; }
+            container.innerHTML = html;
+        }
+
+        // --- FUNCIONES DE BACKUP ---
+        function exportarDatos() {
+            const dataStr = JSON.stringify(db);
+            const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
+            const exportFileDefaultName = 'rutina_gym_backup.json';
+            const linkElement = document.createElement('a');
+            linkElement.setAttribute('href', dataUri);
+            linkElement.setAttribute('download', exportFileDefaultName);
+            linkElement.click();
+        }
+
+        function importarDatos(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const importedDb = JSON.parse(e.target.result);
+                    if (confirm("Se reemplazarán todos tus datos actuales. ¿Continuar?")) {
+                        db = importedDb;
+                        save();
+                        location.reload();
+                    }
+                } catch (err) {
+                    alert("El archivo no es válido.");
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function gestionarFoto(idx) {
+            if (db.dias[diaActual].e[idx].img) {
+                zoomIdx = idx;
+                document.getElementById('zoom-img').src = db.dias[diaActual].e[idx].img;
+                document.getElementById('zoom-overlay').style.display = 'flex';
+                document.getElementById('btn-borrar-zoom').onclick = () => {
+                    if(confirm("¿Borrar foto?")) { db.dias[diaActual].e[zoomIdx].img = null; save(); cerrarZoom(); renderTodo(); }
+                };
+            } else {
+                const input = document.getElementById('fileInput');
+                input.onchange = (e) => {
+                    const file = e.target.files[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => { db.dias[diaActual].e[idx].img = reader.result; save(); renderTodo(); };
+                    reader.readAsDataURL(file);
+                };
+                input.click();
+            }
+        }
+
+        function cerrarZoom() { document.getElementById('zoom-overlay').style.display = 'none'; }
+        function renderTodo() { renderTabs(); renderRutina(); }
+
+        renderTodo();
+    </script>
+</body>
+</html>
